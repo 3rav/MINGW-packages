@@ -42,7 +42,7 @@ source=(
 sha256sums=('2cbdcf6da5a08ca31437d7c967b243b3c96d621409ecb710768de2aa2e09802d'
             '81fb21fa39a7267399a3a50d199db81e6bba7eb269ff6c06eb2bec5fbe59d69f'
             'c130091058eff6ca49ae1b73df9959364debf3e8f073f8ce981b680e1fecc548'
-            '475cfd1be302699069b71389c3c36ad00a30f62e0dcfa5957f488ebf1d7a1e67')
+            '5b65a9539e0231fbd14d21cc48c320d458c4a0c4c6a166878dd33c7cd2ee0fa7')
 
 _apply_patch_with_msg() {
   for _patch in "$@"; do
@@ -63,12 +63,9 @@ prepare() {
 _build_scotch() {
   local _int_size=$1
   local _shared=$2
-  local _name_suffix=""
-  local _includedir=include
-  if [[ ${_int_size} == 64 ]]; then
-    _name_suffix=64
-    _includedir=include/scotch64
-  fi
+  # The default (INT32) build keeps its original, unsuffixed names.
+  local _name_suffix=${_int_size#32}
+  local _includedir=include${_name_suffix:+/scotch${_name_suffix}}
 
   MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
     cmake \
@@ -103,17 +100,12 @@ build() {
     _extra_config+=("-DBUILD_PTSCOTCH=OFF")
   fi
 
-  msg2 "Build Scotch with 32-bit indexing (static)"
-  _build_scotch "32" "OFF"
-
-  msg2 "Build Scotch with 32-bit indexing (shared)"
-  _build_scotch "32" "ON"
-
-  msg2 "Build Scotch with 64-bit indexing (static)"
-  _build_scotch "64" "OFF"
-
-  msg2 "Build Scotch with 64-bit indexing (shared)"
-  _build_scotch "64" "ON"
+  local _bits
+  for _bits in 32 64; do
+    msg2 "Build Scotch with ${_bits}-bit indexing (static and shared)"
+    _build_scotch "${_bits}" OFF
+    _build_scotch "${_bits}" ON
+  done
 }
 
 _install_scotch() {
@@ -162,14 +154,9 @@ int main(void)
 }
 EOF
   for _bits in 32 64; do
-    _suffix=""
-    _includedir=include
-    _stage="${_stage32}${MINGW_PREFIX}"
-    if [[ ${_bits} == 64 ]]; then
-      _suffix=64
-      _includedir=include/scotch64
-      _stage="${_stage64}${MINGW_PREFIX}"
-    fi
+    _suffix=${_bits#32}
+    _includedir=include${_suffix:+/scotch${_suffix}}
+    _stage="${srcdir}/check-scotch${_bits}${MINGW_PREFIX}"
     ${CC:-cc} -DEXPECTED_BITS=${_bits} -I"${_stage}/${_includedir}" \
       "${srcdir}/check-scotch.c" -L"${_stage}/lib" \
       -lscotch${_suffix} -o "${srcdir}/check-scotch${_bits}.exe"
@@ -178,43 +165,36 @@ EOF
   rm -rf "${_stage32}" "${_stage64}"
 }
 
+_write_pc() {
+  local _name=$1 _suffix=$2 _includedir=$3 _description=$4
+  local _pc="${pkgdir}${MINGW_PREFIX}/lib/pkgconfig/${_name}${_suffix}.pc"
+  mkdir -p "$(dirname "${_pc}")"
+  cat > "${_pc}" <<EOF
+prefix=${MINGW_PREFIX}
+libdir=\${prefix}/lib
+includedir=\${prefix}/${_includedir}
+Name: ${_name}
+URL: ${url}
+Version: ${pkgver}
+Description: ${_description} graph partitioning and sparse matrix ordering package
+Cflags: -I\${includedir}
+Libs: -L\${libdir} -l${_name}${_suffix}
+EOF
+  if [[ ${_name} == ptscotch ]]; then
+    echo "Requires: scotch${_suffix}" >> "${_pc}"
+  fi
+}
+
 _package_scotch() {
   local _int_size=$1
-  local _name_suffix=""
-  local _includedir=include
-  if [[ ${_int_size} == 64 ]]; then
-    _name_suffix=64
-    _includedir=include/scotch64
-  fi
+  local _name_suffix=${_int_size#32}
+  local _includedir=include${_name_suffix:+/scotch${_name_suffix}}
 
   _install_scotch "${_int_size}" "${pkgdir}"
 
-  mkdir -p "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig"
-  cat > "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig/scotch${_name_suffix}.pc" <<EOF
-prefix=${MINGW_PREFIX}
-libdir=\${prefix}/lib
-includedir=\${prefix}/${_includedir}
-Name: scotch
-URL: ${url}
-Version: ${pkgver}
-Description: Serial graph partitioning and sparse matrix ordering package
-Cflags: -I\${includedir}
-Libs: -L\${libdir} -lscotch${_name_suffix}
-EOF
-
+  _write_pc scotch "${_name_suffix}" "${_includedir}" "Serial"
   if [[ ${CARCH} != aarch64 ]]; then
-    cat > "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig/ptscotch${_name_suffix}.pc" <<EOF
-prefix=${MINGW_PREFIX}
-libdir=\${prefix}/lib
-includedir=\${prefix}/${_includedir}
-Name: ptscotch
-URL: ${url}
-Version: ${pkgver}
-Description: Parallel graph partitioning and sparse matrix ordering package
-Requires: scotch${_name_suffix}
-Cflags: -I\${includedir}
-Libs: -L\${libdir} -lptscotch${_name_suffix}
-EOF
+    _write_pc ptscotch "${_name_suffix}" "${_includedir}" "Parallel"
   fi
 
   local _metis_stage="${srcdir}/scotch${_int_size}-metis"
@@ -232,10 +212,14 @@ EOF
   fi
 }
 
+_install_license() {
+  install -Dm644 "${srcdir}/${_realname}-v${pkgver}/doc/CeCILL-C_V1-en.txt" \
+    "${pkgdir}${MINGW_PREFIX}/share/licenses/$1/LICENSE"
+}
+
 package_scotch() {
-  _package_scotch "32"
-  install -Dm644 "${srcdir}"/${_realname}-v${pkgver}/doc/CeCILL-C_V1-en.txt \
-    "${pkgdir}"${MINGW_PREFIX}/share/licenses/${_realname}/LICENSE
+  _package_scotch 32
+  _install_license "${_realname}"
 }
 
 package_scotch64() {
@@ -243,9 +227,8 @@ package_scotch64() {
   provides=("${MINGW_PACKAGE_PREFIX}-${_realname}-int64")
   replaces=("${MINGW_PACKAGE_PREFIX}-${_realname}-int64")
   conflicts=("${MINGW_PACKAGE_PREFIX}-${_realname}-int64")
-  _package_scotch "64"
-  install -Dm644 "${srcdir}"/${_realname}-v${pkgver}/doc/CeCILL-C_V1-en.txt \
-    "${pkgdir}"${MINGW_PREFIX}/share/licenses/${_realname}64/LICENSE
+  _package_scotch 64
+  _install_license "${_realname}64"
 }
 
 package_scotch-metis() {
@@ -258,8 +241,7 @@ package_scotch-metis() {
 
   mkdir -p "${pkgdir}${MINGW_PREFIX}"
   cp -a "${srcdir}/scotch32-metis/." "${pkgdir}${MINGW_PREFIX}/"
-  install -Dm644 "${srcdir}"/${_realname}-v${pkgver}/doc/CeCILL-C_V1-en.txt \
-    "${pkgdir}"${MINGW_PREFIX}/share/licenses/scotch-metis/LICENSE
+  _install_license "scotch-metis"
 }
 
 package_scotch64-metis() {
@@ -269,8 +251,7 @@ package_scotch64-metis() {
 
   mkdir -p "${pkgdir}${MINGW_PREFIX}"
   cp -a "${srcdir}/scotch64-metis/." "${pkgdir}${MINGW_PREFIX}/"
-  install -Dm644 "${srcdir}"/${_realname}-v${pkgver}/doc/CeCILL-C_V1-en.txt \
-    "${pkgdir}"${MINGW_PREFIX}/share/licenses/scotch64-metis/LICENSE
+  _install_license "scotch64-metis"
 }
 
 # template start; name=mingw-w64-splitpkg-wrappers; version=1.0;
