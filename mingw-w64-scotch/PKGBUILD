@@ -37,12 +37,12 @@ source=(
   "https://gitlab.inria.fr/scotch/scotch/-/archive/v${pkgver}/${_realname}-v${pkgver}.tar.gz"
   "001-include-missing-header-on-windows.patch"
   "002-ninja-fix-dependency-cycle.patch"
-  "https://deb.debian.org/debian/pool/main/s/scotch/scotch_${pkgver}-2.debian.tar.xz"
+  "003-coinstallable-integer-variants.patch"
 )
 sha256sums=('2cbdcf6da5a08ca31437d7c967b243b3c96d621409ecb710768de2aa2e09802d'
             '81fb21fa39a7267399a3a50d199db81e6bba7eb269ff6c06eb2bec5fbe59d69f'
             'c130091058eff6ca49ae1b73df9959364debf3e8f073f8ce981b680e1fecc548'
-            '2e4ff7afe32fba2fc9d1e76b535e524ac965e18831a51f09057faf23a09539c7')
+            '6d60913c7ac559bb74c17f55d10f333e539fce778a0bc907570f972c1975b8bd')
 
 _apply_patch_with_msg() {
   for _patch in "$@"; do
@@ -56,39 +56,8 @@ prepare() {
 
   _apply_patch_with_msg \
     001-include-missing-header-on-windows.patch \
-    002-ninja-fix-dependency-cycle.patch
-
-  # Debian's SONAME patches separate library names from public API names.
-  # Adjust the context for our Ninja dependency-cycle fix.
-  sed -e 's@add_executable(dummysizes dummysizes.c ${GENERATED_INCLUDE_DIR}/scotch.h)@add_executable(dummysizes dummysizes.c)@' \
-      -e 's@add_executable(ptdummysizes dummysizes.c ${GENERATED_INCLUDE_DIR}/ptscotch.h)@add_executable(ptdummysizes dummysizes.c)@' \
-      "${srcdir}/debian/patches/build-shared-library-soname.patch" | patch -Np1
-  patch -Np1 -i "${srcdir}/debian/patches/soname-cmake-config-rename.patch"
-
-  # Preserve the INT32 include path and distinguish the exported namespaces.
-  sed -i \
-    -e 's|${CMAKE_INSTALL_INCLUDEDIR}/scotch${SCOTCH_SONAME_SUFFIX}|${CMAKE_INSTALL_INCLUDEDIR}|g' \
-    -e 's|NAMESPACE SCOTCH::|NAMESPACE SCOTCH${SCOTCH_SONAME_SUFFIX}::|g' \
-    src/{libscotch,libscotchmetis,esmumps}/CMakeLists.txt
-
-  # Unlike Debian, MSYS2 also needs separate error-library DLLs.
-  sed -i -E \
-    's/(set_target_properties\((pt)?scotcherr(exit)? PROPERTIES) VERSION/\1 OUTPUT_NAME \2scotcherr\3${SCOTCH_SONAME_SUFFIX} VERSION/' \
-    src/libscotch/CMakeLists.txt
-
-  # Keep the optional MeTiS exports optional when their split package is absent.
-  sed -i \
-    -e 's|@PACKAGE_CMAKE_INSTALL_INCLUDEDIR@/scotch@SCOTCH_SONAME_SUFFIX@|@PACKAGE_CMAKE_INSTALL_INCLUDEDIR@|g' \
-    -e 's|@PROJECT_NAME@|@PROJECT_NAME@@SCOTCH_SONAME_SUFFIX@|g' \
-    -e 's|set(SCOTCH_VERSION |set(SCOTCH@SCOTCH_SONAME_SUFFIX@_VERSION |' \
-    -e 's|include("${CMAKE_CURRENT_LIST_DIR}/scotchmetis@SCOTCH_SONAME_SUFFIX@Targets.cmake")|include("${CMAKE_CURRENT_LIST_DIR}/scotchmetis@SCOTCH_SONAME_SUFFIX@Targets.cmake" OPTIONAL RESULT_VARIABLE _scotch_metis_config)\n    if(NOT _scotch_metis_config)\n      set(@PROJECT_NAME@@SCOTCH_SONAME_SUFFIX@_LIBSCOTCH_METIS_FOUND OFF)\n    endif()|' \
-    -e 's|include("${CMAKE_CURRENT_LIST_DIR}/ptscotchparmetis@SCOTCH_SONAME_SUFFIX@Targets.cmake")|include("${CMAKE_CURRENT_LIST_DIR}/ptscotchparmetis@SCOTCH_SONAME_SUFFIX@Targets.cmake" OPTIONAL RESULT_VARIABLE _scotch_parmetis_config)\n      if(NOT _scotch_parmetis_config)\n        set(@PROJECT_NAME@@SCOTCH_SONAME_SUFFIX@_LIBSCOTCH_PARMETIS_FOUND OFF)\n      endif()|' \
-    cmake/SCOTCHConfig.cmake.in
-
-  sed -i \
-    -e 's|target_include_directories(scotchmetisv${version} PRIVATE|target_include_directories(scotchmetisv${version} PUBLIC|' \
-    -e 's|target_include_directories(ptscotchparmetisv${version} PRIVATE|target_include_directories(ptscotchparmetisv${version} PUBLIC|' \
-    src/libscotchmetis/CMakeLists.txt
+    002-ninja-fix-dependency-cycle.patch \
+    003-coinstallable-integer-variants.patch
 }
 
 _build_scotch() {
@@ -212,42 +181,40 @@ EOF
 _package_scotch() {
   local _int_size=$1
   local _name_suffix=""
-  local _pc_suffix=""
   local _includedir=include
   if [[ ${_int_size} == 64 ]]; then
     _name_suffix=64
-    _pc_suffix=64
     _includedir=include/scotch64
   fi
 
   _install_scotch "${_int_size}" "${pkgdir}"
 
   mkdir -p "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig"
-  echo "
-	prefix=${MINGW_PREFIX}
-	libdir=\${prefix}/lib
-	includedir=\${prefix}/${_includedir}
-	Name: scotch
-	URL: ${url}
-	Version: ${pkgver}
-	Description: Serial graph partitioning and sparse matrix ordering package
-	Cflags: -I\${includedir}
-	Libs: -L\${libdir} -lscotch${_name_suffix}
-  " | sed '/^\s*$/d;s/^\s*//' >"${pkgdir}${MINGW_PREFIX}/lib/pkgconfig/scotch${_pc_suffix}.pc"
+  cat > "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig/scotch${_name_suffix}.pc" <<EOF
+prefix=${MINGW_PREFIX}
+libdir=\${prefix}/lib
+includedir=\${prefix}/${_includedir}
+Name: scotch
+URL: ${url}
+Version: ${pkgver}
+Description: Serial graph partitioning and sparse matrix ordering package
+Cflags: -I\${includedir}
+Libs: -L\${libdir} -lscotch${_name_suffix}
+EOF
 
   if [[ ${CARCH} != aarch64 ]]; then
-    echo "
-    prefix=${MINGW_PREFIX}
-    libdir=\${prefix}/lib
-    includedir=\${prefix}/${_includedir}
-    Name: ptscotch
-    URL: ${url}
-    Version: ${pkgver}
-    Description: Parallel graph partitioning and sparse matrix ordering package
-    Requires: scotch${_pc_suffix}
-    Cflags: -I\${includedir}
-    Libs: -L\${libdir} -lptscotch${_name_suffix}
-    " | sed '/^\s*$/d;s/^\s*//' >"${pkgdir}${MINGW_PREFIX}/lib/pkgconfig/ptscotch${_pc_suffix}.pc"
+    cat > "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig/ptscotch${_name_suffix}.pc" <<EOF
+prefix=${MINGW_PREFIX}
+libdir=\${prefix}/lib
+includedir=\${prefix}/${_includedir}
+Name: ptscotch
+URL: ${url}
+Version: ${pkgver}
+Description: Parallel graph partitioning and sparse matrix ordering package
+Requires: scotch${_name_suffix}
+Cflags: -I\${includedir}
+Libs: -L\${libdir} -lptscotch${_name_suffix}
+EOF
   fi
 
   local _metis_stage="${srcdir}/scotch${_int_size}-metis"
