@@ -1,0 +1,160 @@
+Support co-installable integer variants without changing the public API.
+Based on Debian's build-shared-library-soname.patch and soname-cmake-config-rename.patch:
+https://sources.debian.org/patches/scotch/7.0.18-2/
+MSYS2 keeps the original include directory for INT32 and sets CMAKE_INSTALL_INCLUDEDIR for INT64.
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -245,14 +245,14 @@
+ configure_package_config_file(${PROJECT_SOURCE_DIR}/cmake/SCOTCHConfig.cmake.in
+-  ${CMAKE_CURRENT_BINARY_DIR}/SCOTCHConfig.cmake
+-  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch
++  ${CMAKE_CURRENT_BINARY_DIR}/SCOTCH${SCOTCH_SONAME_SUFFIX}Config.cmake
++  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch${SCOTCH_SONAME_SUFFIX}
+   PATH_VARS CMAKE_INSTALL_INCLUDEDIR CMAKE_INSTALL_LIBDIR)
+ 
+-write_basic_package_version_file(SCOTCHConfigVersion.cmake
++write_basic_package_version_file(SCOTCH${SCOTCH_SONAME_SUFFIX}ConfigVersion.cmake
+   VERSION ${SCOTCH_VERSION_LONG}
+   COMPATIBILITY AnyNewerVersion)
+ 
+ # Install config files
+-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/SCOTCHConfig.cmake
+-  ${CMAKE_CURRENT_BINARY_DIR}/SCOTCHConfigVersion.cmake
++install(FILES ${CMAKE_CURRENT_BINARY_DIR}/SCOTCH${SCOTCH_SONAME_SUFFIX}Config.cmake
++  ${CMAKE_CURRENT_BINARY_DIR}/SCOTCH${SCOTCH_SONAME_SUFFIX}ConfigVersion.cmake
+   COMPONENT libscotch
+-  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch)
++  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch${SCOTCH_SONAME_SUFFIX})
+--- a/src/libscotch/CMakeLists.txt
++++ b/src/libscotch/CMakeLists.txt
+@@ -876,6 +876,7 @@
+ foreach(_target ${TARGETS_LIST})
++  set_target_properties(${_target} PROPERTIES OUTPUT_NAME ${_target}${SCOTCH_SONAME_SUFFIX})
+   install(EXPORT ${_target}Targets
+     COMPONENT libscotch
+     FILE ${_target}Targets.cmake
+-    NAMESPACE SCOTCH::
+-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch)
++    NAMESPACE SCOTCH${SCOTCH_SONAME_SUFFIX}::
++    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch${SCOTCH_SONAME_SUFFIX})
+@@ -891,6 +892,7 @@
+   if(BUILD_PTSCOTCH)
++    set_target_properties(pt${_target} PROPERTIES OUTPUT_NAME pt${_target}${SCOTCH_SONAME_SUFFIX})
+     install(EXPORT pt${_target}Targets
+       COMPONENT libptscotch
+       FILE pt${_target}Targets.cmake
+-      NAMESPACE SCOTCH::
+-      DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch)
++      NAMESPACE SCOTCH${SCOTCH_SONAME_SUFFIX}::
++      DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch${SCOTCH_SONAME_SUFFIX})
+--- a/src/esmumps/CMakeLists.txt
++++ b/src/esmumps/CMakeLists.txt
+@@ -93,2 +93,3 @@
+ add_library(esmumps ${esmumps_src} ${esmumps_headers})
+ add_library(SCOTCH::esmumps ALIAS esmumps)
++set_target_properties(esmumps PROPERTIES OUTPUT_NAME esmumps${SCOTCH_SONAME_SUFFIX})
+@@ -127,3 +128,3 @@
+   FILE esmumpsTargets.cmake
+-  NAMESPACE SCOTCH::
+-  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch)
++  NAMESPACE SCOTCH${SCOTCH_SONAME_SUFFIX}::
++  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch${SCOTCH_SONAME_SUFFIX})
+@@ -148,1 +149,2 @@
++  set_target_properties(ptesmumps PROPERTIES OUTPUT_NAME ptesmumps${SCOTCH_SONAME_SUFFIX})
+   set_target_properties(ptesmumps PROPERTIES PUBLIC_HEADER "${GENERATED_INCLUDE_DIR}/esmumps.h")
+@@ -168,3 +170,3 @@
+     FILE ptesmumpsTargets.cmake
+-    NAMESPACE SCOTCH::
+-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch)
++    NAMESPACE SCOTCH${SCOTCH_SONAME_SUFFIX}::
++    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch${SCOTCH_SONAME_SUFFIX})
+--- a/src/libscotchmetis/CMakeLists.txt
++++ b/src/libscotchmetis/CMakeLists.txt
+@@ -88,1 +88,2 @@
++  set_target_properties(scotchmetisv${version} PROPERTIES OUTPUT_NAME scotchmetisv${version}${SCOTCH_SONAME_SUFFIX})
+   set_target_properties(scotchmetisv${version} PROPERTIES VERSION ${SCOTCH_VERSION_LONG}
+@@ -94,1 +95,1 @@
+-  target_include_directories(scotchmetisv${version} PRIVATE
++  target_include_directories(scotchmetisv${version} PUBLIC
+@@ -117,3 +118,3 @@
+     FILE scotchmetisTargets.cmake
+-    NAMESPACE SCOTCH::
+-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch)
++    NAMESPACE SCOTCH${SCOTCH_SONAME_SUFFIX}::
++    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch${SCOTCH_SONAME_SUFFIX})
+@@ -164,1 +165,2 @@
++    set_target_properties(ptscotchparmetisv${version} PROPERTIES OUTPUT_NAME ptscotchparmetisv${version}${SCOTCH_SONAME_SUFFIX})
+     set_target_properties(ptscotchparmetisv${version} PROPERTIES VERSION ${SCOTCH_VERSION_LONG}
+@@ -170,1 +172,1 @@
+-    target_include_directories(ptscotchparmetisv${version} PRIVATE
++    target_include_directories(ptscotchparmetisv${version} PUBLIC
+@@ -196,3 +198,3 @@
+       FILE ptscotchparmetisTargets.cmake
+-      NAMESPACE SCOTCH::
+-      DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch)
++      NAMESPACE SCOTCH${SCOTCH_SONAME_SUFFIX}::
++      DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch${SCOTCH_SONAME_SUFFIX})
+@@ -216,1 +218,2 @@
+     add_executable(adm2dgr adm2dgr.c adm2dgr.h)
++    set_target_properties(adm2dgr PROPERTIES OUTPUT_NAME adm2dgr${SCOTCH_SONAME_SUFFIX})
+--- a/src/scotch/CMakeLists.txt
++++ b/src/scotch/CMakeLists.txt
+@@ -67,1 +67,2 @@
++  set_target_properties(${file_we} PROPERTIES OUTPUT_NAME ${file_we}${SCOTCH_SONAME_SUFFIX})
+   target_include_directories(${file_we} PRIVATE ${GENERATED_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
+@@ -145,1 +146,2 @@
++    set_target_properties(${file_we} PROPERTIES OUTPUT_NAME ${file_we}${SCOTCH_SONAME_SUFFIX})
+     target_compile_definitions(${file_we} PUBLIC "SCOTCH_CODENAME=\"${SCOTCH_CODENAME}\"")
+--- a/cmake/SCOTCHConfig.cmake.in
++++ b/cmake/SCOTCHConfig.cmake.in
+@@ -49,1 +49,1 @@
+-set(SCOTCH_VERSION @SCOTCH_VERSION_LONG@)
++set(SCOTCH@SCOTCH_SONAME_SUFFIX@_VERSION @SCOTCH_VERSION_LONG@)
+@@ -54,2 +54,2 @@
+-set_and_check(@PROJECT_NAME@_INCLUDE_DIR "@PACKAGE_CMAKE_INSTALL_INCLUDEDIR@")
+-set_and_check(@PROJECT_NAME@_LIBRARY_DIR "@PACKAGE_CMAKE_INSTALL_LIBDIR@")
++set_and_check(@PROJECT_NAME@@SCOTCH_SONAME_SUFFIX@_INCLUDE_DIR "@PACKAGE_CMAKE_INSTALL_INCLUDEDIR@")
++set_and_check(@PROJECT_NAME@@SCOTCH_SONAME_SUFFIX@_LIBRARY_DIR "@PACKAGE_CMAKE_INSTALL_LIBDIR@")
+@@ -75,26 +75,32 @@
+ # Add target files
+ include("${CMAKE_CURRENT_LIST_DIR}/scotcherrexitTargets.cmake")
+ include("${CMAKE_CURRENT_LIST_DIR}/scotcherrTargets.cmake")
+ include("${CMAKE_CURRENT_LIST_DIR}/scotchTargets.cmake")
+ if(@BUILD_PTSCOTCH@)
+-  set(@PROJECT_NAME@_PTSCOTCH_FOUND ON)
++  set(@PROJECT_NAME@@SCOTCH_SONAME_SUFFIX@_PTSCOTCH_FOUND ON)
+   include("${CMAKE_CURRENT_LIST_DIR}/ptscotcherrexitTargets.cmake")
+   include("${CMAKE_CURRENT_LIST_DIR}/ptscotcherrTargets.cmake")
+   include("${CMAKE_CURRENT_LIST_DIR}/ptscotchTargets.cmake")
+ endif()
+ if(@BUILD_LIBESMUMPS@)
+-  set(@PROJECT_NAME@_LIBESMUMPS_FOUND ON)
++  set(@PROJECT_NAME@@SCOTCH_SONAME_SUFFIX@_LIBESMUMPS_FOUND ON)
+   include("${CMAKE_CURRENT_LIST_DIR}/esmumpsTargets.cmake")
+   if(@BUILD_PTSCOTCH@)
+-    set(@PROJECT_NAME@_LIBPTESMUMPS_FOUND ON)
++    set(@PROJECT_NAME@@SCOTCH_SONAME_SUFFIX@_LIBPTESMUMPS_FOUND ON)
+     include("${CMAKE_CURRENT_LIST_DIR}/ptesmumpsTargets.cmake")
+   endif()
+ endif()
+ if(@BUILD_LIBSCOTCHMETIS@)
+-  set(@PROJECT_NAME@_LIBSCOTCH_METIS_FOUND ON)
+-  include("${CMAKE_CURRENT_LIST_DIR}/scotchmetisTargets.cmake")
++  set(@PROJECT_NAME@@SCOTCH_SONAME_SUFFIX@_LIBSCOTCH_METIS_FOUND ON)
++  include("${CMAKE_CURRENT_LIST_DIR}/scotchmetisTargets.cmake" OPTIONAL RESULT_VARIABLE _scotch_metis_config)
++  if(NOT _scotch_metis_config)
++    set(@PROJECT_NAME@@SCOTCH_SONAME_SUFFIX@_LIBSCOTCH_METIS_FOUND OFF)
++  endif()
+   if(@BUILD_PTSCOTCH@)
+-    set(@PROJECT_NAME@_LIBSCOTCH_PARMETIS_FOUND ON)
+-    include("${CMAKE_CURRENT_LIST_DIR}/ptscotchparmetisTargets.cmake")
++    set(@PROJECT_NAME@@SCOTCH_SONAME_SUFFIX@_LIBSCOTCH_PARMETIS_FOUND ON)
++    include("${CMAKE_CURRENT_LIST_DIR}/ptscotchparmetisTargets.cmake" OPTIONAL RESULT_VARIABLE _scotch_parmetis_config)
++    if(NOT _scotch_parmetis_config)
++      set(@PROJECT_NAME@@SCOTCH_SONAME_SUFFIX@_LIBSCOTCH_PARMETIS_FOUND OFF)
++    endif()
+   endif()
+ endif()
+@@ -102,1 +108,1 @@
+-check_required_components(@PROJECT_NAME@)
++check_required_components(@PROJECT_NAME@@SCOTCH_SONAME_SUFFIX@)
