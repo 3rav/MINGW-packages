@@ -42,7 +42,7 @@ source=(
 sha256sums=('2cbdcf6da5a08ca31437d7c967b243b3c96d621409ecb710768de2aa2e09802d'
             '81fb21fa39a7267399a3a50d199db81e6bba7eb269ff6c06eb2bec5fbe59d69f'
             'c130091058eff6ca49ae1b73df9959364debf3e8f073f8ce981b680e1fecc548'
-            '6d60913c7ac559bb74c17f55d10f333e539fce778a0bc907570f972c1975b8bd')
+            '475cfd1be302699069b71389c3c36ad00a30f62e0dcfa5957f488ebf1d7a1e67')
 
 _apply_patch_with_msg() {
   for _patch in "$@"; do
