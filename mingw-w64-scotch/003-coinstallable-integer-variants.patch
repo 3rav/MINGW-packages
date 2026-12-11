@@ -1,7 +1,23 @@
 Support co-installable integer variants without changing the public API.
 Based on Debian's build-shared-library-soname.patch and soname-cmake-config-rename.patch:
-https://sources.debian.org/patches/scotch/7.0.18-2/
-MSYS2 keeps the original include directory for INT32 and sets CMAKE_INSTALL_INCLUDEDIR for INT64.
+https://sources.debian.org/data/main/s/scotch/7.0.18-2/debian/patches/build-shared-library-soname.patch
+https://sources.debian.org/data/main/s/scotch/7.0.18-2/debian/patches/soname-cmake-config-rename.patch
+
+Unlike Debian, preserve the original include directory for INT32 and use
+CMAKE_INSTALL_INCLUDEDIR for INT64; suffix every error library too.
+Do not apply no_auto_rename.patch: SCOTCH_NAME_SUFFIX stays empty and
+the upstream internal SCOTCH_RENAME namespace must remain enabled.
+See Debian bug #1153700.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -84,5 +84,6 @@
+ # Manage suffixes
+ set(SCOTCH_NAME_SUFFIX "" CACHE STRING "Suffix to add to every symbol in the Scotch/PT-Scotch libraries")
++set(SCOTCH_SONAME_SUFFIX "" CACHE STRING "Suffix for installed libraries, executables and CMake packages")
+ if(NOT "${SCOTCH_NAME_SUFFIX}" STREQUAL "")
+   set(USE_SUFFIX ON)
+ endif()
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
 @@ -245,14 +245,14 @@
@@ -49,10 +65,13 @@ MSYS2 keeps the original include directory for INT32 and sets CMAKE_INSTALL_INCL
 +      DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch${SCOTCH_SONAME_SUFFIX})
 --- a/src/esmumps/CMakeLists.txt
 +++ b/src/esmumps/CMakeLists.txt
-@@ -93,2 +93,3 @@
+@@ -93,5 +93,6 @@
  add_library(esmumps ${esmumps_src} ${esmumps_headers})
  add_library(SCOTCH::esmumps ALIAS esmumps)
 +set_target_properties(esmumps PROPERTIES OUTPUT_NAME esmumps${SCOTCH_SONAME_SUFFIX})
+ set_target_properties(esmumps PROPERTIES PUBLIC_HEADER "${GENERATED_INCLUDE_DIR}/esmumps.h")
+ set_target_properties(esmumps PROPERTIES VERSION ${SCOTCH_VERSION_LONG}
+   SOVERSION ${SCOTCH_VERSION}.${SCOTCH_RELEASE})
 @@ -127,3 +128,3 @@
    FILE esmumpsTargets.cmake
 -  NAMESPACE SCOTCH::
@@ -94,17 +113,32 @@ MSYS2 keeps the original include directory for INT32 and sets CMAKE_INSTALL_INCL
 -      DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch)
 +      NAMESPACE SCOTCH${SCOTCH_SONAME_SUFFIX}::
 +      DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/scotch${SCOTCH_SONAME_SUFFIX})
-@@ -216,1 +218,2 @@
+@@ -214,6 +216,7 @@
+     endif()
+     # adm2dgr
      add_executable(adm2dgr adm2dgr.c adm2dgr.h)
 +    set_target_properties(adm2dgr PROPERTIES OUTPUT_NAME adm2dgr${SCOTCH_SONAME_SUFFIX})
+     target_link_libraries(adm2dgr PRIVATE ptscotchparmetisv${version} ptscotch scotch ptscotcherr)
+     install(TARGETS adm2dgr COMPONENT ptscotch RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+   endforeach(version 3)
 --- a/src/scotch/CMakeLists.txt
 +++ b/src/scotch/CMakeLists.txt
-@@ -67,1 +67,2 @@
+@@ -64,6 +64,7 @@
+     ${LIBSCOTCH_INCLUDE_DIR}/module.h
+     ${GENERATED_INCLUDE_DIR}/scotch.h
+     ${LIBSCOTCH_INCLUDE_DIR}/common.h)
 +  set_target_properties(${file_we} PROPERTIES OUTPUT_NAME ${file_we}${SCOTCH_SONAME_SUFFIX})
    target_include_directories(${file_we} PRIVATE ${GENERATED_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
-@@ -145,1 +146,2 @@
+   target_compile_definitions(${file_we} PUBLIC "SCOTCH_CODENAME=\"${SCOTCH_CODENAME}\"")
+   if(Threads_FOUND)
+@@ -142,6 +143,7 @@
+       ${LIBSCOTCH_INCLUDE_DIR}/module.h
+       ${LIBSCOTCH_INCLUDE_DIR}/common.h
+       ${GENERATED_INCLUDE_DIR}/ptscotch.h)
 +    set_target_properties(${file_we} PROPERTIES OUTPUT_NAME ${file_we}${SCOTCH_SONAME_SUFFIX})
      target_compile_definitions(${file_we} PUBLIC "SCOTCH_CODENAME=\"${SCOTCH_CODENAME}\"")
+     if(Threads_FOUND)
+       target_compile_definitions(${file_we} PUBLIC SCOTCH_PTHREAD COMMON_PTHREAD)
 --- a/cmake/SCOTCHConfig.cmake.in
 +++ b/cmake/SCOTCHConfig.cmake.in
 @@ -49,1 +49,1 @@
